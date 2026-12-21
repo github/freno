@@ -17,8 +17,9 @@ import (
 
 var mysqlMetricCache = cache.New(cache.NoExpiration, 10*time.Millisecond)
 
-func getMySQLMetricCacheKey(probe *Probe) string {
-	return fmt.Sprintf("%s:%s", probe.Key, probe.MetricQuery)
+func getMySQLMetricCacheKey(probe *Probe, clusterName string) string {
+	// A host can belong to multiple clusters with different cache lifetimes.
+	return fmt.Sprintf("%q:%s:%s", clusterName, probe.Key, probe.MetricQuery)
 }
 
 func cacheMySQLThrottleMetric(probe *Probe, mySQLThrottleMetric *MySQLThrottleMetric) *MySQLThrottleMetric {
@@ -26,16 +27,16 @@ func cacheMySQLThrottleMetric(probe *Probe, mySQLThrottleMetric *MySQLThrottleMe
 		return mySQLThrottleMetric
 	}
 	if probe.CacheMillis > 0 {
-		mysqlMetricCache.Set(getMySQLMetricCacheKey(probe), mySQLThrottleMetric, time.Duration(probe.CacheMillis)*time.Millisecond)
+		mysqlMetricCache.Set(getMySQLMetricCacheKey(probe, mySQLThrottleMetric.ClusterName), mySQLThrottleMetric, time.Duration(probe.CacheMillis)*time.Millisecond)
 	}
 	return mySQLThrottleMetric
 }
 
-func getCachedMySQLThrottleMetric(probe *Probe) *MySQLThrottleMetric {
+func getCachedMySQLThrottleMetric(probe *Probe, clusterName string) *MySQLThrottleMetric {
 	if probe.CacheMillis == 0 {
 		return nil
 	}
-	if metric, found := mysqlMetricCache.Get(getMySQLMetricCacheKey(probe)); found {
+	if metric, found := mysqlMetricCache.Get(getMySQLMetricCacheKey(probe, clusterName)); found {
 		mySQLThrottleMetric, _ := metric.(*MySQLThrottleMetric)
 		return mySQLThrottleMetric
 	}
@@ -68,7 +69,7 @@ func (metric *MySQLThrottleMetric) Get() (float64, error) {
 // ReadThrottleMetric returns replication lag for a given connection config; either by explicit query
 // or via SHOW SLAVE STATUS
 func ReadThrottleMetric(probe *Probe, clusterName string) (mySQLThrottleMetric *MySQLThrottleMetric) {
-	if mySQLThrottleMetric := getCachedMySQLThrottleMetric(probe); mySQLThrottleMetric != nil {
+	if mySQLThrottleMetric := getCachedMySQLThrottleMetric(probe, clusterName); mySQLThrottleMetric != nil {
 		return mySQLThrottleMetric
 		// On cached results we avoid taking latency metrics
 	}
